@@ -10,8 +10,21 @@ type Root = {
     os: string
     runner: string
     cpu_model: string
-    bench_groups: { [key: string]: SingleBench[] },
+    toolchains: {[name: string]: Toolchain}
+    subjects: {[id: string]: Subject}
+    benchmarks: {[benchmark: string]: {[subject: string]: SingleBench[]}},
 };
+
+type Toolchain = {
+    version: string
+    label: string
+}
+
+type Subject = {
+    name: string
+    version: string
+    toolchain: string
+}
 
 type Timestamp = {
     secs_since_epoch: number
@@ -100,7 +113,8 @@ function show_notification(html_text: string) {
 function results_over_time(
     title: string,
     lines: Root[],
-    group: string,
+    benchmark: string,
+    subject: string,
     keys: string[],
     get_key: (cmd: string[]) => string,
     key_to_name: (key: string) => string,
@@ -137,10 +151,10 @@ function results_over_time(
 
     for (let i in lines) {
         let line = lines[i];
-        if (!line.bench_groups[group]) {
+        if (!line.benchmarks[benchmark][subject]) {
             continue;
         }
-        for (let run of line.bench_groups[group]) {
+        for (let run of line.benchmarks[benchmark][subject]) {
             const key = get_key(run.cmd);
 
             if (!unzipped[key]) {
@@ -340,7 +354,7 @@ async function update(target: string, counter: CounterName) {
         .filter((it) => it.length > 0)
         .map((it) => JSON.parse(it));
 
-    render(data_url, entries, counter);
+    render(target, entries, counter);
 }
 
 function render_plot(plot: Plots) {
@@ -356,7 +370,7 @@ function render_plot(plot: Plots) {
     bodyElement.appendChild(plotDiv);
 }
 
-function render(data_url: string, entries: Root[], counter: CounterName) {
+function render(target: string, entries: Root[], counter: CounterName) {
     const bodyElement = document.getElementById('plots')!;
 
     // clear the plots from the previous configuration
@@ -364,10 +378,12 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         bodyElement.removeChild(bodyElement.firstChild);
     }
 
+    const cc = target.includes("macos") ? "clang" : "gcc";
+
     {
         const final = entries[entries.length - 1];
-        const final_c = final.bench_groups["decompress-c"];
-        const final_rs = final.bench_groups["decompress-rs"];
+        const final_c = final.benchmarks["decompression"][`zstd-${cc}`];
+        const final_rs = final.benchmarks["decompression"]["libzstd-rs-sys"];
         const plot = compare_impls_barchart(
             `c versus rs (decompression, ${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
             "zstd-rs",
@@ -385,7 +401,8 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         const plot = results_over_time(
             "libzstd-rs-sys decompression",
             entries,
-            "decompress-rs",
+            "decompression",
+            "libzstd-rs-sys",
             ["silesia-small.tar.zst", "re2-exhaustive.txt.zst", "zip64support.tar.zst"],
             (cmd) => cmd[2],
             (level) => `${level}`,
@@ -396,8 +413,8 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
 
     {
         const final = entries[entries.length - 1];
-        const final_c = final.bench_groups["compress-c"];
-        const final_rs = final.bench_groups["compress-rs"];
+        const final_c = final.benchmarks["compression"][`zstd-${cc}`];
+        const final_rs = final.benchmarks["compression"]["libzstd-rs-sys"];
         const plot = compare_impls_barchart(
             `c versus rs (compression, ${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
             "zstd-rs",
@@ -415,7 +432,8 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         const plot = results_over_time(
             "libzstd-rs-sys compression",
             entries,
-            "compress-rs",
+            "compression",
+            "libzstd-rs-sys",
             ["silesia-small.tar.zst", "re2-exhaustive.txt.zst", "zip64support.tar.zst"]
                 .flatMap((f) => [1, 3, 19].map((level) => `${f} (level ${level})`)),
             (cmd) => `${cmd[3]} (level ${cmd[2]})`,
