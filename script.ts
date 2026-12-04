@@ -10,8 +10,21 @@ type Root = {
     os: string
     runner: string
     cpu_model: string
-    bench_groups: { [key: string]: SingleBench[] },
+    toolchains: {[name: string]: Toolchain}
+    subjects: {[id: string]: Subject}
+    benchmarks: {[benchmark: string]: {[subject: string]: SingleBench[]}},
 };
+
+type Toolchain = {
+    version: string
+    label: string
+}
+
+type Subject = {
+    name: string
+    version: string
+    toolchain: string
+}
 
 type Timestamp = {
     secs_since_epoch: number
@@ -100,7 +113,8 @@ function show_notification(html_text: string) {
 function results_over_time(
     title: string,
     lines: Root[],
-    group: string,
+    benchmark: string,
+    subject: string,
     keys: string[],
     get_key: (cmd: string[]) => string,
     key_to_name: (key: string) => string,
@@ -137,10 +151,10 @@ function results_over_time(
 
     for (let i in lines) {
         let line = lines[i];
-        if (!line.bench_groups[group]) {
+        if (!line.benchmarks[benchmark][subject]) {
             continue;
         }
-        for (let run of line.bench_groups[group]) {
+        for (let run of line.benchmarks[benchmark][subject]) {
             const key = get_key(run.cmd);
 
             if (!unzipped[key]) {
@@ -176,17 +190,13 @@ function results_over_time(
 
 function compare_impls(
     title: string,
-    from_name: string,
-    from: SingleBench[],
-    to_name: string,
-    to: SingleBench[],
+    subjects: {[id: string]: Subject },
+    benchmark: {[subject: string]: SingleBench[]},
     xaxis_title: string,
     get_xval: (cmd: string[]) => number | string,
     counter: CounterName,
     range: number[],
 ): Plots {
-
-
     let plot: Plots & { data: { x: string[] }[] } = {
         data: [],
         layout: {
@@ -214,39 +224,22 @@ function compare_impls(
         },
     };
 
-    plot.data.push({
-        x: from.map((result) => get_xval(result.cmd)),
-        y: from.map((result) => result.counters[counter].value),
-        error_y: {
-            type: "data",
-            array: from.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
-            visible: true,
-        },
-        name: from_name,
-    });
-    if (typeof plot.data[0].x[0] == "string") {
-        plot.data[plot.data.length - 1].type = "bar";
-    }
+    for (const subject in benchmark) {
+        const data = benchmark[subject];
 
-    plot.data.push({
-        x: to.map((result) => get_xval(result.cmd)),
-        y: to.map((result) => result.counters[counter].value),
-        error_y: {
-            type: "data",
-            array: to.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
-            visible: true,
-        },
-        text: to.map((result, index) => {
-            let vrs = result.counters[counter].value;
-            let vng = from[index]?.counters[counter].value;
-
-            return ((vng / vrs)).toFixed(2);
-        }),
-        name: to_name,
-        hovertemplate: `%{y} (%{text}x ${counter_to_verb(counter)} than ${from_name})`
-    });
-    if (typeof plot.data[0].x[0] == "string") {
-        plot.data[plot.data.length - 1].type = "bar";
+        plot.data.push({
+            x: data.map((result) => get_xval(result.cmd)),
+            y: data.map((result) => result.counters[counter].value),
+            error_y: {
+                type: "data",
+                array: data.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
+                visible: true,
+            },
+            name: subjects[subject].name,
+        });
+        if (typeof plot.data[0].x[0] == "string") {
+            plot.data[plot.data.length - 1].type = "bar";
+        }
     }
 
     return plot;
@@ -254,10 +247,8 @@ function compare_impls(
 
 function compare_impls_barchart(
     title: string,
-    from_name: string,
-    from: SingleBench[],
-    to_name: string,
-    to: SingleBench[],
+    subjects: {[id: string]: Subject },
+    benchmark: {[subject: string]: SingleBench[]},
     xaxis_title: string,
     get_xval: (cmd: string[]) => number | string,
     counter: CounterName,
@@ -288,39 +279,22 @@ function compare_impls_barchart(
         },
     };
 
-    plot.data.push({
-        x: from.map((result) => get_xval(result.cmd)),
-        y: from.map((result) => result.counters[counter].value),
-        error_y: {
-            type: "data",
-            array: from.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
-            visible: true,
-        },
-        name: from_name,
-    });
-    if (typeof plot.data[0].x[0] == "string") {
-        plot.data[plot.data.length - 1].type = "bar";
-    }
+    for (const subject in benchmark) {
+        const data = benchmark[subject];
 
-    plot.data.push({
-        x: to.map((result) => get_xval(result.cmd)),
-        y: to.map((result) => result.counters[counter].value),
-        error_y: {
+        plot.data.push({
+          x: data.map((result) => get_xval(result.cmd)),
+          y: data.map((result) => result.counters[counter].value),
+          error_y: {
             type: "data",
-            array: to.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
+            array: data.map((result) => Math.sqrt(result.counters[counter].variance ?? 0)),
             visible: true,
-        },
-        text: to.map((result, index) => {
-            let vrs = result.counters[counter].value;
-            let vng = from[index].counters[counter].value;
-
-            return ((vng / vrs)).toFixed(2);
-        }),
-        name: to_name,
-        hovertemplate: `%{y} (%{text}x faster than ${from_name})`
-    });
-    if (typeof plot.data[0].x[0] == "string") {
-        plot.data[plot.data.length - 1].type = "bar";
+          },
+          name: subjects[subject].name,
+        });
+        if (typeof plot.data[0].x[0] == "string") {
+          plot.data[plot.data.length - 1].type = "bar";
+        }
     }
 
     return plot;
@@ -340,7 +314,7 @@ async function update(target: string, counter: CounterName) {
         .filter((it) => it.length > 0)
         .map((it) => JSON.parse(it));
 
-    render(data_url, entries, counter);
+    render(target, entries, counter);
 }
 
 function render_plot(plot: Plots) {
@@ -356,7 +330,7 @@ function render_plot(plot: Plots) {
     bodyElement.appendChild(plotDiv);
 }
 
-function render(data_url: string, entries: Root[], counter: CounterName) {
+function render(target: string, entries: Root[], counter: CounterName) {
     const bodyElement = document.getElementById('plots')!;
 
     // clear the plots from the previous configuration
@@ -364,16 +338,13 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         bodyElement.removeChild(bodyElement.firstChild);
     }
 
+    const final = entries[entries.length - 1];
+
     {
-        const final = entries[entries.length - 1];
-        const final_c = final.bench_groups["decompress-c"];
-        const final_rs = final.bench_groups["decompress-rs"];
         const plot = compare_impls_barchart(
-            `c versus rs (decompression, ${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
-            "zstd-rs",
-            final_c,
-            "libzstd-rs-sys",
-            final_rs,
+            `Decompression (${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
+            final.subjects,
+            final.benchmarks["decompression"],
             "File",
             (cmd) => cmd[2].split("/").reverse()[0],
             counter,
@@ -385,7 +356,8 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         const plot = results_over_time(
             "libzstd-rs-sys decompression",
             entries,
-            "decompress-rs",
+            "decompression",
+            "libzstd-rs-sys",
             ["silesia-small.tar.zst", "re2-exhaustive.txt.zst", "zip64support.tar.zst"],
             (cmd) => cmd[2],
             (level) => `${level}`,
@@ -395,15 +367,10 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
     }
 
     {
-        const final = entries[entries.length - 1];
-        const final_c = final.bench_groups["compress-c"];
-        const final_rs = final.bench_groups["compress-rs"];
         const plot = compare_impls_barchart(
-            `c versus rs (compression, ${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
-            "zstd-rs",
-            final_c,
-            "libzstd-rs-sys",
-            final_rs,
+            `Compression (${counter}, on <a href="https://github.com/trifectatechfoundation/libzstd-rs-sys/commit/${final.commit_hash}">main</a>)`,
+            final.subjects,
+            final.benchmarks["compression"],
             "File",
             (cmd) => `${cmd[3].split("/").reverse()[0]} (level ${cmd[2]})`,
             counter,
@@ -415,7 +382,8 @@ function render(data_url: string, entries: Root[], counter: CounterName) {
         const plot = results_over_time(
             "libzstd-rs-sys compression",
             entries,
-            "compress-rs",
+            "compression",
+            "libzstd-rs-sys",
             ["silesia-small.tar.zst", "re2-exhaustive.txt.zst", "zip64support.tar.zst"]
                 .flatMap((f) => [1, 3, 19].map((level) => `${f} (level ${level})`)),
             (cmd) => `${cmd[3]} (level ${cmd[2]})`,
